@@ -6,7 +6,7 @@ import { CommandBus, QueryBus } from '@nestjs/cqrs';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 
 import { fail, ok, TResult } from '@common/types';
-import { atLeastOneDefined, mapDefined, wrapBigInt } from '@common/utils';
+import { atLeastOneDefined, mapDefined, wrapBigInt, wrapBigIntNullable } from '@common/utils';
 import { toNano } from '@common/utils/nano';
 
 import { NodeEvent } from '@integration-modules/notifications/interfaces';
@@ -52,6 +52,7 @@ export class NodesService {
                 isConnecting: false,
                 isDisabled: false,
                 trafficLimitBytes: wrapBigInt(nodeData.trafficLimitBytes),
+                channelLimitBitsPerSec: wrapBigIntNullable(nodeData.channelLimitBitsPerSec) ?? null,
                 consumptionMultiplier: mapDefined(nodeData.consumptionMultiplier, toNano),
                 nodeConsumptionMultiplier: mapDefined(nodeData.nodeConsumptionMultiplier, toNano),
                 activeConfigProfileUuid: configProfile.activeConfigProfileUuid,
@@ -286,6 +287,7 @@ export class NodesService {
                 name: nodeData.name ? nodeData.name.trim() : undefined,
                 address: nodeData.address ? nodeData.address.trim() : undefined,
                 trafficLimitBytes: wrapBigInt(nodeData.trafficLimitBytes),
+                channelLimitBitsPerSec: wrapBigIntNullable(nodeData.channelLimitBitsPerSec),
                 consumptionMultiplier: mapDefined(nodeData.consumptionMultiplier, toNano),
                 nodeConsumptionMultiplier: mapDefined(nodeData.nodeConsumptionMultiplier, toNano),
                 activeConfigProfileUuid: configProfile?.activeConfigProfileUuid,

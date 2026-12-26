@@ -25,6 +25,7 @@ export class NodeResponseModel {
     public isTrafficTrackingActive: boolean;
     public trafficLimitBytes: null | number;
     public trafficUsedBytes: null | number;
+    public channelLimitBitsPerSec: null | number;
     public notifyPercent: null | number;
     public note: null | string;
     public viewPosition: number;
@@ -64,6 +65,10 @@ export class NodeResponseModel {
         this.trafficResetDay = data.trafficResetDay;
         this.trafficLimitBytes = Number(data.trafficLimitBytes);
         this.trafficUsedBytes = Number(data.trafficUsedBytes);
+        this.channelLimitBitsPerSec =
+            data.channelLimitBitsPerSec === null || data.channelLimitBitsPerSec === undefined
+                ? null
+                : Number(data.channelLimitBitsPerSec);
         this.notifyPercent = data.notifyPercent;
         this.note = data.note;
         this.consumptionMultiplier = fromNanoToNumber(data.consumptionMultiplier);

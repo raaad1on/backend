@@ -21,6 +21,7 @@ export const NodesSchema = z.object({
     trafficResetDay: z.nullable(z.int()),
     trafficLimitBytes: z.nullable(z.number()),
     trafficUsedBytes: z.nullable(z.number()),
+    channelLimitBitsPerSec: z.nullable(z.number()),
     notifyPercent: z.nullable(z.int()),
     viewPosition: z.int(),
     countryCode: z.string(),

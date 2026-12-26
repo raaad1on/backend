@@ -187,6 +187,7 @@ model Nodes {
   trafficResetDay         Int?    @default(1) @map("traffic_reset_day")
   trafficLimitBytes       BigInt? @default(0) @map("traffic_limit_bytes")
   trafficUsedBytes        BigInt? @default(0) @map("traffic_used_bytes")
+  channelLimitBitsPerSec  BigInt? @map("channel_limit_bits_per_sec")
   notifyPercent           Int?    @default(0) @map("notify_percent")
   /// [NodeIps]
   ips                     Json    @default("[]") @map("ips")

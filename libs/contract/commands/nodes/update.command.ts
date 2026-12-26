@@ -29,6 +29,13 @@ export namespace UpdateNodeCommand {
             .nullish(),
         isTrafficTrackingActive: z.optional(z.boolean()),
         trafficLimitBytes: z.optional(z.number().min(0)),
+        channelLimitBitsPerSec: z
+            .number()
+            .int()
+            .positive()
+            .max(100_000_000_000_000)
+            .nullable()
+            .optional(),
         notifyPercent: z.optional(z.number().min(0).max(100)),
         trafficResetDay: z.optional(z.number().min(1).max(31)),
         countryCode: z.optional(z.string().max(2).toUpperCase()),

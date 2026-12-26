@@ -3,6 +3,8 @@ export * from './generate-x25519.dto';
 export * from './get-bandwidth-stats.dto';
 export * from './get-metadata.dto';
 export * from './get-nodes-metrics.dto';
+export * from './get-nodes-observatory.dto';
+export * from './get-nodes-balancers.dto';
 export * from './get-nodes-statistics.dto';
 export * from './get-recap.dto';
 export * from './get-stats-digest.dto';

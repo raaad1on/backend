@@ -8,6 +8,8 @@ export const SYSTEM_ROUTES = {
         RECAP: 'stats/recap',
         DIGEST: 'stats/digest',
         NODES_METRICS: 'nodes/metrics',
+        NODES_OBSERVATORY: 'nodes/observatory',
+        NODES_BALANCERS: 'nodes/balancers',
         HTTP: 'stats/http',
     },
     TOOLS: {

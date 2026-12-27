@@ -14,6 +14,7 @@ import { CACHE_KEYS, CACHE_KEYS_TTL, EVENTS } from '@libs/contracts/constants';
 import { NodeEvent } from '@integration-modules/notifications/interfaces';
 
 import { UpdateNodeCommand } from '@modules/nodes/commands/update-node';
+import { NodeConnectionAlertService } from '@modules/nodes/node-connection-alert.service';
 
 import { NodesQueuesService } from '@queue/_nodes';
 import { QUEUES_NAMES } from '@queue/queue.enum';
@@ -33,6 +34,7 @@ export class NodeHealthCheckQueueProcessor extends WorkerHost {
         private readonly axios: AxiosService,
         private readonly nodesQueuesService: NodesQueuesService,
         private readonly rawCacheService: RawCacheService,
+        private readonly nodeConnectionAlertService: NodeConnectionAlertService,
     ) {
         super();
     }
@@ -143,10 +145,12 @@ export class NodeHealthCheckQueueProcessor extends WorkerHost {
 
             await this.nodesQueuesService.startNode({ nodeUuid });
 
-            this.eventEmitter.emit(
-                EVENTS.NODE.CONNECTION_RESTORED,
-                new NodeEvent(nodeUpdatedResponse.response, EVENTS.NODE.CONNECTION_RESTORED),
-            );
+            if (await this.nodeConnectionAlertService.consumeRestore(nodeUuid)) {
+                this.eventEmitter.emit(
+                    EVENTS.NODE.CONNECTION_RESTORED,
+                    new NodeEvent(nodeUpdatedResponse.response, EVENTS.NODE.CONNECTION_RESTORED),
+                );
+            }
         }
 
         return;
@@ -179,6 +183,8 @@ export class NodeHealthCheckQueueProcessor extends WorkerHost {
         await this.nodesQueuesService.startNode({ nodeUuid });
 
         if (isConnected) {
+            await this.nodeConnectionAlertService.noteDisconnect(nodeUuid);
+        } else if (await this.nodeConnectionAlertService.shouldAnnounceLost(nodeUuid)) {
             this.eventEmitter.emit(
                 EVENTS.NODE.CONNECTION_LOST,
                 new NodeEvent(newNodeEntity.response, EVENTS.NODE.CONNECTION_LOST),

@@ -1,5 +1,7 @@
 import { CqrsModule } from '@nestjs/cqrs';
 
+import { NodeConnectionAlertService } from '@modules/nodes/node-connection-alert.service';
+
 import { QUEUES_NAMES } from '@queue/queue.enum';
 import { createDomainQueueModule } from '@queue/queue.factory';
 
@@ -39,4 +41,5 @@ export const NodesQueuesModule = createDomainQueueModule({
     queues,
     service: NodesQueuesService,
     imports: [CqrsModule],
+    extraProviders: [NodeConnectionAlertService],
 });

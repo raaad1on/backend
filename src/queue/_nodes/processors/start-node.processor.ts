@@ -17,6 +17,7 @@ import { GetResolvedIntegrationsQuery } from '@modules/node-integrations/queries
 import { mergeNodeIntegrations } from '@modules/node-integrations/utils';
 import { GetPluginByUuidQuery } from '@modules/node-plugins/queries/get-plugin-by-uuid';
 import { UpdateNodeCommand } from '@modules/nodes/commands/update-node';
+import { NodeConnectionAlertService } from '@modules/nodes/node-connection-alert.service';
 import { GetNodeByUuidQuery } from '@modules/nodes/queries/get-node-by-uuid';
 import { GetPreparedConfigWithUsersQuery } from '@modules/users/queries/get-prepared-config-with-users';
 
@@ -38,6 +39,7 @@ export class StartNodeProcessor extends WorkerHost {
         private readonly eventEmitter: EventEmitter2,
         private readonly commandBus: CommandBus,
         private readonly rawCacheService: RawCacheService,
+        private readonly nodeConnectionAlertService: NodeConnectionAlertService,
     ) {
         super();
     }
@@ -113,6 +115,7 @@ export class StartNodeProcessor extends WorkerHost {
                         isConnecting: false,
                     }),
                 );
+                await this.noteDisconnectIfWasConnected(node.uuid, node.isConnected);
 
                 this.logger.error(
                     `Pre-check failed. Node: ${node.uuid} – ${node.address}:${node.port}, error: ${xrayStatusResponse.message}`,
@@ -131,6 +134,7 @@ export class StartNodeProcessor extends WorkerHost {
                         isConnecting: false,
                     }),
                 );
+                await this.noteDisconnectIfWasConnected(node.uuid, node.isConnected);
 
                 this.logger.error(
                     `Outdated version ${xrayStatusResponse.response.nodeVersion} of Remnawave Node. Please upgrade to the latest version (>= 2.7.0).`,
@@ -183,6 +187,7 @@ export class StartNodeProcessor extends WorkerHost {
                         lastStatusChange: new Date(),
                     }),
                 );
+                await this.noteDisconnectIfWasConnected(node.uuid, node.isConnected);
 
                 this.logger.error(
                     `Failed to sync node plugins: ${syncNodePluginsResponse.message}`,
@@ -255,6 +260,7 @@ export class StartNodeProcessor extends WorkerHost {
                         isConnecting: false,
                     }),
                 );
+                await this.noteDisconnectIfWasConnected(node.uuid, node.isConnected);
 
                 return;
             }
@@ -298,16 +304,31 @@ export class StartNodeProcessor extends WorkerHost {
                 return;
             }
 
-            if (!node.isConnected && nodeResponse.isStarted) {
-                this.eventEmitter.emit(
-                    EVENTS.NODE.CONNECTION_RESTORED,
-                    new NodeEvent(updateNodeResult.response, EVENTS.NODE.CONNECTION_RESTORED),
-                );
+            if (!nodeResponse.isStarted) {
+                await this.noteDisconnectIfWasConnected(node.uuid, node.isConnected);
+            } else if (!node.isConnected) {
+                if (await this.nodeConnectionAlertService.consumeRestore(node.uuid)) {
+                    this.eventEmitter.emit(
+                        EVENTS.NODE.CONNECTION_RESTORED,
+                        new NodeEvent(updateNodeResult.response, EVENTS.NODE.CONNECTION_RESTORED),
+                    );
+                }
             }
 
             return;
         } catch (error) {
             this.logger.error(`Error handling "${NODES_JOB_NAMES.START_NODE}" job: ${error}`);
         }
+    }
+
+    private async noteDisconnectIfWasConnected(
+        nodeUuid: string,
+        wasConnected: boolean,
+    ): Promise<void> {
+        if (!wasConnected) {
+            return;
+        }
+
+        await this.nodeConnectionAlertService.noteDisconnect(nodeUuid);
     }
 }

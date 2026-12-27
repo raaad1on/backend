@@ -45,6 +45,12 @@ export const EVENTS = {
         CONNECTION_LOST: 'node.connection_lost',
         CONNECTION_RESTORED: 'node.connection_restored',
         TRAFFIC_NOTIFY: 'node.traffic_notify',
+        CHANNEL_HIGH: 'node.channel_high',
+        CHANNEL_NORMAL: 'node.channel_normal',
+        LOAD_HIGH: 'node.load_high',
+        LOAD_NORMAL: 'node.load_normal',
+        BALANCER_DEGRADED: 'node.balancer_degraded',
+        BALANCER_RECOVERED: 'node.balancer_recovered',
     },
     SERVICE: {
         PANEL_STARTED: 'service.panel_started',

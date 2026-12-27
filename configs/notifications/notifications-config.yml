@@ -161,18 +161,49 @@ events:
     telegram: true
     webhook: true
 
-  # Triggered when connection to a node is lost
+  # Triggered when connection to a node stays lost for 3 minutes.
+  # A disconnect that recovers sooner stays silent.
   node.connection_lost:
     telegram: true
     webhook: true
 
-  # Triggered when connection to a node is restored
+  # Triggered when connection is restored after connection_lost was announced
   node.connection_restored:
     telegram: true
     webhook: true
 
   # Triggered when node reaches traffic threshold
   node.traffic_notify:
+    telegram: true
+    webhook: true
+
+  # Triggered when channel utilization stays above 90% for 10 minutes
+  node.channel_high:
+    telegram: true
+    webhook: true
+
+  # Triggered when channel utilization drops back to 90% or below
+  node.channel_normal:
+    telegram: true
+    webhook: true
+
+  # Triggered when 1-minute load average stays above 90% of cores for 30 minutes
+  node.load_high:
+    telegram: true
+    webhook: true
+
+  # Triggered when 1-minute load average drops back to 90% of cores or below
+  node.load_normal:
+    telegram: true
+    webhook: true
+
+  # Triggered when a balancer stays below 1/3 live outbounds for 2 minutes
+  node.balancer_degraded:
+    telegram: true
+    webhook: true
+
+  # Triggered when every balancer is back to at least 1/3 live outbounds
+  node.balancer_recovered:
     telegram: true
     webhook: true
 

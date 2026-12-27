@@ -34,7 +34,8 @@
     "lint:fix": "oxlint --fix",
     "check": "oxfmt --check && oxlint",
     "fix": "oxfmt && oxlint --fix",
-    "test:balancers": "npx tsx --test src/common/helpers/balancer-observatory/*.test.mts"
+    "test:balancers": "npx tsx --test src/common/helpers/balancer-observatory/*.test.mts",
+    "test:alerts": "npx tsx --test src/common/helpers/node-alerts/*.test.mts"
   },
   "dependencies": {
     "@bull-board/api": "9.13.1",

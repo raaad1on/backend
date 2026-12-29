@@ -61,12 +61,6 @@ export class StartNodeProcessor extends WorkerHost {
                 return;
             }
 
-            await this.rawCacheService.delMany([
-                CACHE_KEYS.NODE_SYSTEM_STATS(nodeUuid),
-                CACHE_KEYS.NODE_USERS_ONLINE(nodeUuid),
-                CACHE_KEYS.NODE_XRAY_UPTIME(nodeUuid),
-            ]);
-
             if (node.activeInbounds.length === 0 || !node.activeConfigProfileUuid) {
                 this.logger.warn(
                     `Node ${nodeUuid} has no active config profile or inbounds, disabling and clearing profile from node...`,
@@ -267,6 +261,14 @@ export class StartNodeProcessor extends WorkerHost {
 
             const nodeResponse = startNodeResult.response;
 
+            const versions =
+                nodeResponse.nodeInformation.version && nodeResponse.version
+                    ? {
+                          xray: nodeResponse.version,
+                          node: nodeResponse.nodeInformation.version,
+                      }
+                    : null;
+
             await this.rawCacheService.setMany([
                 {
                     key: CACHE_KEYS.NODE_SYSTEM_INFO(node.uuid),
@@ -274,13 +276,7 @@ export class StartNodeProcessor extends WorkerHost {
                 },
                 {
                     key: CACHE_KEYS.NODE_VERSIONS(node.uuid),
-                    value:
-                        nodeResponse.nodeInformation.version && nodeResponse.version
-                            ? {
-                                  xray: nodeResponse.version,
-                                  node: nodeResponse.nodeInformation.version,
-                              }
-                            : null,
+                    value: versions,
                 },
                 {
                     key: CACHE_KEYS.NODE_SYSTEM_STATS(node.uuid),

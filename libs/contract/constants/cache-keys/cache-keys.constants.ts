@@ -29,7 +29,7 @@ export const CACHE_KEYS_TTL = {
     EXTERNAL_SQUAD_SETTINGS: 3_600, // 1 hour
     SUBSCRIPTION_SETTINGS: 3_600, // 1 hour
     NODE_SYSTEM_STATS: 30, // 30 seconds
-    NODE_USERS_ONLINE: 16, // 16 seconds
+    NODE_USERS_ONLINE: 90, // 90 seconds
     NODE_XRAY_UPTIME: 16, // 16 seconds
     NODE_OBSERVATORY: 15, // 15 seconds
     RAW_INBOUND: 3_600, // 1 hour

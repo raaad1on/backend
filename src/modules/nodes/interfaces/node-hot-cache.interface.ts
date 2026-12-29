@@ -9,5 +9,5 @@ export interface INodeHotCache {
     system: INodeSystem | null;
     versions: INodeVersions | null;
     xrayUptime: number;
-    onlineUsers: number;
+    onlineUsers: number | null;
 }

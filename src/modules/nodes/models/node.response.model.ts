@@ -45,7 +45,7 @@ export class NodeResponseModel {
     public activePluginUuid: string | null;
 
     public xrayUptime: number;
-    public usersOnline: number;
+    public usersOnline: number | null;
     public system: INodeSystem | null;
     public versions: INodeVersions | null;
 

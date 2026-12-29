@@ -193,28 +193,32 @@ export class ExportMetricsTask {
                 if (nodesSystemStats.isOk && nodesSystemStats.response.get(node.uuid)) {
                     const nodeSystemStats = nodesSystemStats.response.get(node.uuid);
 
-                    if (nodeSystemStats) {
+                    if (nodeSystemStats && nodeSystemStats.onlineUsers !== null) {
                         this.nodeOnlineUsers.set(baseNodeLabels, nodeSystemStats.onlineUsers);
                     }
 
                     if (nodeSystemStats && nodeSystemStats.system) {
-                        this.nodeSystemInfo.set(
-                            {
-                                node_uuid: node.uuid,
-                                arch: nodeSystemStats.system.info.arch,
-                                cpu_model: nodeSystemStats.system.info.cpuModel,
-                                hostname: nodeSystemStats.system.info.hostname,
-                                platform: nodeSystemStats.system.info.platform,
-                                release: nodeSystemStats.system.info.release,
-                                version: nodeSystemStats.system.info.version,
-                            } satisfies INodeSystemMetricLabels,
-                            1,
-                        );
+                        if (nodeSystemStats.system.info.memoryTotal > 0) {
+                            this.nodeSystemInfo.set(
+                                {
+                                    node_uuid: node.uuid,
+                                    arch: nodeSystemStats.system.info.arch,
+                                    cpu_model: nodeSystemStats.system.info.cpuModel,
+                                    hostname: nodeSystemStats.system.info.hostname,
+                                    platform: nodeSystemStats.system.info.platform,
+                                    release: nodeSystemStats.system.info.release,
+                                    version: nodeSystemStats.system.info.version,
+                                } satisfies INodeSystemMetricLabels,
+                                1,
+                            );
 
-                        this.nodeMemoryTotalBytes.set(
-                            baseNodeLabels,
-                            nodeSystemStats.system.info.memoryTotal,
-                        );
+                            this.nodeMemoryTotalBytes.set(
+                                baseNodeLabels,
+                                nodeSystemStats.system.info.memoryTotal,
+                            );
+                            this.nodeCpuCount.set(baseNodeLabels, nodeSystemStats.system.info.cpus);
+                        }
+
                         this.nodeMemoryFreeBytes.set(
                             baseNodeLabels,
                             nodeSystemStats.system.stats.memoryFree,
@@ -224,7 +228,6 @@ export class ExportMetricsTask {
                             baseNodeLabels,
                             nodeSystemStats.system.stats.uptime,
                         );
-                        this.nodeCpuCount.set(baseNodeLabels, nodeSystemStats.system.info.cpus);
 
                         this.nodeCpuLoadAvg1m.set(
                             baseNodeLabels,

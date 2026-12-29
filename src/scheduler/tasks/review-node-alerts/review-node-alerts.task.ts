@@ -73,7 +73,7 @@ export class ReviewNodeAlertsTask {
                 await this.reviewLoad(
                     node,
                     hot?.system?.stats ?? null,
-                    hot?.system?.info ?? null,
+                    hot?.system?.info && hot.system.info.memoryTotal > 0 ? hot.system.info : null,
                     now,
                 );
 

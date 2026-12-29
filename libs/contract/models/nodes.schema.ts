@@ -50,6 +50,6 @@ export const NodesSchema = z.object({
         }),
     ),
     xrayUptime: z.number(),
-    usersOnline: z.number(),
+    usersOnline: z.nullable(z.number()),
     note: z.nullable(z.string()),
 });

@@ -69,12 +69,6 @@ export class RecordUserUsageQueueProcessor extends WorkerHost {
                         consumptionMultiplier,
                     );
                 case false:
-                    await this.rawCacheService.set(
-                        CACHE_KEYS.NODE_USERS_ONLINE(nodeUuid),
-                        0,
-                        CACHE_KEYS_TTL.NODE_USERS_ONLINE,
-                    );
-
                     this.logger.error(
                         `Failed to get users stats, node: ${nodeUuid} – ${connectionOpts.address}:${connectionOpts.port}, error: ${JSON.stringify(
                             queryResult,

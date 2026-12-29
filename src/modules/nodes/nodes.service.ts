@@ -132,7 +132,7 @@ export class NodesService {
                             node,
                             systemInfoMap.get(node.uuid) ?? {
                                 system: null,
-                                onlineUsers: 0,
+                                onlineUsers: null,
                                 versions: null,
                                 xrayUptime: 0,
                             },
@@ -468,7 +468,7 @@ export class NodesService {
                             node,
                             systemInfoMap.get(node.uuid) ?? {
                                 system: null,
-                                onlineUsers: 0,
+                                onlineUsers: null,
                                 versions: null,
                                 xrayUptime: 0,
                             },

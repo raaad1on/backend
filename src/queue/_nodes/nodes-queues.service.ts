@@ -152,6 +152,11 @@ export class NodesQueuesService implements OnApplicationBootstrap {
         force?: boolean;
     }) {
         return this.startAllNodesByProfileQueue.add(NODES_JOB_NAMES.START_ALL_BY_PROFILE, payload, {
+            attempts: 8,
+            backoff: {
+                type: 'exponential',
+                delay: 2_000,
+            },
             deduplication: {
                 id: payload.profileUuid,
             },
@@ -160,6 +165,11 @@ export class NodesQueuesService implements OnApplicationBootstrap {
 
     public async startAllNodes(payload: { emitter: string; force?: boolean }) {
         return this.startAllNodesQueue.add(NODES_JOB_NAMES.START_ALL_NODES, payload, {
+            attempts: 8,
+            backoff: {
+                type: 'exponential',
+                delay: 2_000,
+            },
             deduplication: {
                 id: NODES_JOB_NAMES.START_ALL_NODES,
             },

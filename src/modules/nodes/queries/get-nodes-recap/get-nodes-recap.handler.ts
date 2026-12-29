@@ -31,8 +31,10 @@ export class GetNodesRecapHandler implements IQueryHandler<GetNodesRecapQuery> {
                 if (!hotCache || !hotCache.system) {
                     continue;
                 }
-                totalRamBytes += hotCache.system.info.memoryTotal;
-                totalCpuCores += hotCache.system.info.cpus;
+                if (hotCache.system.info.memoryTotal > 0) {
+                    totalRamBytes += hotCache.system.info.memoryTotal;
+                    totalCpuCores += hotCache.system.info.cpus;
+                }
                 if (row.countryCode && row.countryCode !== 'XX') {
                     countries.add(row.countryCode);
                 }

@@ -10,6 +10,7 @@ import { GetSystemStatsCommand } from '@remnawave/node-contract';
 import { AxiosService, INodeConnectionOpts } from '@common/axios';
 import { RawCacheService } from '@common/raw-cache';
 import { CACHE_KEYS, CACHE_KEYS_TTL, EVENTS } from '@libs/contracts/constants';
+import { TNodeSystemInfo } from '@libs/contracts/models';
 
 import { NodeEvent } from '@integration-modules/notifications/interfaces';
 
@@ -91,7 +92,11 @@ export class NodeHealthCheckQueueProcessor extends WorkerHost {
         connectionOpts: INodeConnectionOpts,
         nodeUuid: string,
         isConnected: boolean,
-        stats: GetSystemStatsCommand.Response['response'],
+        stats: GetSystemStatsCommand.Response['response'] & {
+            system: GetSystemStatsCommand.Response['response']['system'] & {
+                info?: TNodeSystemInfo;
+            };
+        },
     ) {
         if (stats.xrayInfo === null) {
             this.logger.error(`Node ${nodeUuid} – xrayInfo is null`);
@@ -120,6 +125,8 @@ export class NodeHealthCheckQueueProcessor extends WorkerHost {
                 ttlSeconds: CACHE_KEYS_TTL.NODE_XRAY_UPTIME,
             },
         ]);
+
+        await this.restoreSystemInfo(nodeUuid, stats.system.info);
 
         const reports = stats.plugins.torrentBlocker.reportsCount;
         if (reports !== undefined && reports > 0) {
@@ -154,6 +161,14 @@ export class NodeHealthCheckQueueProcessor extends WorkerHost {
         }
 
         return;
+    }
+
+    private async restoreSystemInfo(nodeUuid: string, reportedInfo?: TNodeSystemInfo) {
+        if (!reportedInfo) {
+            return;
+        }
+
+        await this.rawCacheService.set(CACHE_KEYS.NODE_SYSTEM_INFO(nodeUuid), reportedInfo);
     }
 
     private async handleDisconnectedNode(

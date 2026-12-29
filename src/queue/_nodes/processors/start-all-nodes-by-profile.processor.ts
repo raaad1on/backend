@@ -76,7 +76,7 @@ export class StartAllNodesByProfileQueueProcessor extends WorkerHost {
             );
 
             if (!findNodesByCriteriaResult.isOk) {
-                return;
+                throw new Error(`Failed to load nodes for profile ${payload.profileUuid}`);
             }
 
             const { response: nodes } = findNodesByCriteriaResult;
@@ -85,12 +85,6 @@ export class StartAllNodesByProfileQueueProcessor extends WorkerHost {
             const activeNodeTags = new Map<string, string[]>();
 
             for (const node of nodes) {
-                await this.rawCacheService.delMany([
-                    CACHE_KEYS.NODE_SYSTEM_STATS(node.uuid),
-                    CACHE_KEYS.NODE_USERS_ONLINE(node.uuid),
-                    CACHE_KEYS.NODE_XRAY_UPTIME(node.uuid),
-                ]);
-
                 if (node.activeInbounds.length === 0) {
                     this.logger.warn(
                         `No active inbounds found for node ${node.uuid} with profile ${payload.profileUuid}, disabling and clearing profile from node...`,
@@ -351,6 +345,14 @@ export class StartAllNodesByProfileQueueProcessor extends WorkerHost {
                     case true:
                         const nodeResponse = startXrayResponse.response;
 
+                        const versions =
+                            nodeResponse.nodeInformation.version && nodeResponse.version
+                                ? {
+                                      xray: nodeResponse.version,
+                                      node: nodeResponse.nodeInformation.version,
+                                  }
+                                : null;
+
                         await this.rawCacheService.setMany([
                             {
                                 key: CACHE_KEYS.NODE_SYSTEM_STATS(node.uuid),
@@ -363,13 +365,7 @@ export class StartAllNodesByProfileQueueProcessor extends WorkerHost {
                             },
                             {
                                 key: CACHE_KEYS.NODE_VERSIONS(node.uuid),
-                                value:
-                                    nodeResponse.nodeInformation.version && nodeResponse.version
-                                        ? {
-                                              xray: nodeResponse.version,
-                                              node: nodeResponse.nodeInformation.version,
-                                          }
-                                        : null,
+                                value: versions,
                             },
                         ]);
 
@@ -396,6 +392,7 @@ export class StartAllNodesByProfileQueueProcessor extends WorkerHost {
             this.logger.error(
                 `Error handling "${NODES_JOB_NAMES.START_ALL_BY_PROFILE}" job: ${error}`,
             );
+            throw error;
         } finally {
             await this.nodesQueuesService.queues.startNode.resume();
             await this.nodesQueuesService.queues.startAllNodes.resume();

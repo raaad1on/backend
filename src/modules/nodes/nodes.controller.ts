@@ -112,7 +112,7 @@ export class NodesController {
                 'snapshot',
                 'get',
                 'Get nodes dashboard snapshot',
-                { scope: 'list', kind: 'read' },
+                { scope: 'snapshot', kind: 'read' },
             ),
         },
         httpCode: HttpStatus.OK,

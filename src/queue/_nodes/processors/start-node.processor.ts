@@ -28,6 +28,7 @@ import { NodesQueuesService } from '../nodes-queues.service';
 
 @Processor(QUEUES_NAMES.NODES.START, {
     concurrency: 40,
+    lockDuration: 180_000,
 })
 export class StartNodeProcessor extends WorkerHost {
     private readonly logger = new Logger(StartNodeProcessor.name);
@@ -45,9 +46,9 @@ export class StartNodeProcessor extends WorkerHost {
     }
 
     async process(job: Job<{ nodeUuid: string; force?: boolean }>) {
-        try {
-            const { nodeUuid, force } = job.data;
+        const { nodeUuid, force } = job.data;
 
+        try {
             const nodeCheckup = await this.queryBus.execute(new GetNodeByUuidQuery(nodeUuid));
 
             if (!nodeCheckup.isOk) {
@@ -150,6 +151,11 @@ export class StartNodeProcessor extends WorkerHost {
 
                 if (!getNodePluginResult.isOk) {
                     this.logger.error(`Failed to get node plugin: ${getNodePluginResult.message}`);
+                    await this.releaseStartLock(
+                        node.uuid,
+                        `Failed to get node plugin: ${getNodePluginResult.message}`,
+                        node.isConnected,
+                    );
                     return;
                 }
                 const { response: nodePlugin } = getNodePluginResult;
@@ -314,7 +320,31 @@ export class StartNodeProcessor extends WorkerHost {
             return;
         } catch (error) {
             this.logger.error(`Error handling "${NODES_JOB_NAMES.START_NODE}" job: ${error}`);
+            await this.releaseStartLock(nodeUuid, 'Failed to start node', false);
         }
+    }
+
+    private async releaseStartLock(
+        nodeUuid: string,
+        message: string | null,
+        wasConnected: boolean,
+    ): Promise<void> {
+        const updateNodeResult = await this.commandBus.execute(
+            new UpdateNodeCommand({
+                uuid: nodeUuid,
+                isConnecting: false,
+                isConnected: false,
+                lastStatusChange: new Date(),
+                lastStatusMessage: message,
+            }),
+        );
+
+        if (!updateNodeResult.isOk) {
+            this.logger.error(`Failed to release start lock for node ${nodeUuid}`);
+            return;
+        }
+
+        await this.noteDisconnectIfWasConnected(nodeUuid, wasConnected);
     }
 
     private async noteDisconnectIfWasConnected(

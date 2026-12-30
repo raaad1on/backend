@@ -195,7 +195,10 @@ export class NodeHealthCheckQueueProcessor extends WorkerHost {
             return;
         }
 
-        await this.nodesQueuesService.startNode({ nodeUuid });
+        await this.nodesQueuesService.startNode({
+            nodeUuid,
+            force: await this.shouldForceStatsRestart(nodeUuid, message),
+        });
 
         if (isConnected) {
             await this.nodeConnectionAlertService.noteDisconnect(nodeUuid);
@@ -211,5 +214,27 @@ export class NodeHealthCheckQueueProcessor extends WorkerHost {
         );
 
         return;
+    }
+
+    private async shouldForceStatsRestart(
+        nodeUuid: string,
+        message: string | undefined,
+    ): Promise<boolean> {
+        if (message !== 'Failed to get system stats') {
+            return false;
+        }
+
+        try {
+            return await this.rawCacheService.setNx(
+                CACHE_KEYS.NODE_STATS_FORCE_RESTART(nodeUuid),
+                1,
+                CACHE_KEYS_TTL.NODE_STATS_FORCE_RESTART,
+            );
+        } catch (error) {
+            this.logger.error(
+                `Failed to set stats restart cooldown for node ${nodeUuid}: ${error}`,
+            );
+            return false;
+        }
     }
 }

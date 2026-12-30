@@ -16,6 +16,9 @@ export const CACHE_KEYS = {
     NODE_VERSIONS: (uuid: string) => `node_versions:${uuid}`,
     NODE_XRAY_UPTIME: (uuid: string) => `node_xray_uptime:${uuid}`,
     NODE_OBSERVATORY: (uuid: string) => `node_observatory:${uuid}`,
+    NODE_STATS_FORCE_RESTART: (uuid: string) => `node_stats_force_restart:${uuid}`,
+    SYSTEM_STATS_HEAVY: 'system_stats_heavy',
+    SYSTEM_STATS_HEAVY_LOCK: 'system_stats_heavy_lock',
     RAW_INBOUND: (uuid: string) => `raw_inbound:${uuid}`,
     XRAY_JSON_TEMPLATE: (uuid: string) => `xray_json_template:${uuid}`,
     EXTERNAL_SQUAD_TEMPLATE_NAME: (uuid: string, type: TSubscriptionTemplateType) =>
@@ -32,6 +35,9 @@ export const CACHE_KEYS_TTL = {
     NODE_USERS_ONLINE: 90, // 90 seconds
     NODE_XRAY_UPTIME: 16, // 16 seconds
     NODE_OBSERVATORY: 15, // 15 seconds
+    NODE_STATS_FORCE_RESTART: 180, // 3 minutes
+    SYSTEM_STATS_HEAVY: 60, // 1 minute
+    SYSTEM_STATS_HEAVY_LOCK: 15, // 15 seconds
     RAW_INBOUND: 3_600, // 1 hour
     XRAY_JSON_TEMPLATE: 3_600, // 1 hour
     EXTERNAL_SQUAD_TEMPLATE_NAME: 3_600, // 1 hour

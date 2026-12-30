@@ -3,6 +3,7 @@ export * from './delete-node.dto';
 export * from './disable-node.request.dto';
 export * from './enable-node.request.dto';
 export * from './get-nodes.dto';
+export * from './get-nodes-dashboard-snapshot.dto';
 export * from './get-nodes-tags.dto';
 export * from './get-node.dto';
 export * from './node-bulk-actions.dto';

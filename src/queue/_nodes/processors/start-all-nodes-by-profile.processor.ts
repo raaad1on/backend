@@ -32,6 +32,7 @@ import { NODES_JOB_NAMES } from '../constants';
     },
     {
         concurrency: 5,
+        lockDuration: 180_000,
     },
 )
 export class StartAllNodesByProfileQueueProcessor extends WorkerHost {
@@ -67,6 +68,8 @@ export class StartAllNodesByProfileQueueProcessor extends WorkerHost {
         await this.nodesQueuesService.queues.startNode.pause();
         await this.nodesQueuesService.queues.startAllNodes.pause();
 
+        let nodes: NodesEntity[] = [];
+
         try {
             const findNodesByCriteriaResult = await this.queryBus.execute(
                 new FindNodesByCriteriaQuery({
@@ -79,7 +82,7 @@ export class StartAllNodesByProfileQueueProcessor extends WorkerHost {
                 throw new Error(`Failed to load nodes for profile ${payload.profileUuid}`);
             }
 
-            const { response: nodes } = findNodesByCriteriaResult;
+            nodes = findNodesByCriteriaResult.response;
 
             const activeInboundsOnNodes = new Map<string, ConfigProfileInboundEntity>();
             const activeNodeTags = new Map<string, string[]>();
@@ -136,6 +139,7 @@ export class StartAllNodesByProfileQueueProcessor extends WorkerHost {
             }
 
             if (activeInboundsOnNodes.size === 0) {
+                await this.releaseConnectingNodes(nodes);
                 return;
             }
 
@@ -143,6 +147,7 @@ export class StartAllNodesByProfileQueueProcessor extends WorkerHost {
 
             if (!pluginsResult.isOk) {
                 this.logger.error(`Failed to get all plugins: ${pluginsResult.message}`);
+                await this.releaseConnectingNodes(nodes);
                 return;
             }
 
@@ -158,6 +163,7 @@ export class StartAllNodesByProfileQueueProcessor extends WorkerHost {
 
             if (!integrationsResult.isOk) {
                 this.logger.error(`Failed to resolve integrations: ${integrationsResult.message}`);
+                await this.releaseConnectingNodes(nodes);
                 return;
             }
 
@@ -253,6 +259,15 @@ export class StartAllNodesByProfileQueueProcessor extends WorkerHost {
 
                         if (!nodePlugin) {
                             this.logger.error(`Node plugin not found: ${node.activePluginUuid}`);
+                            await this.commandBus.execute(
+                                new UpdateNodeCommand({
+                                    uuid: node.uuid,
+                                    isConnecting: false,
+                                    isConnected: false,
+                                    lastStatusMessage: `Node plugin not found: ${node.activePluginUuid}`,
+                                    lastStatusChange: new Date(),
+                                }),
+                            );
                             return;
                         }
 
@@ -392,10 +407,32 @@ export class StartAllNodesByProfileQueueProcessor extends WorkerHost {
             this.logger.error(
                 `Error handling "${NODES_JOB_NAMES.START_ALL_BY_PROFILE}" job: ${error}`,
             );
+            await this.releaseConnectingNodes(nodes);
             throw error;
         } finally {
             await this.nodesQueuesService.queues.startNode.resume();
             await this.nodesQueuesService.queues.startAllNodes.resume();
+        }
+    }
+
+    private async releaseConnectingNodes(nodes: NodesEntity[]) {
+        for (const node of nodes) {
+            try {
+                const updateNodeResult = await this.commandBus.execute(
+                    new UpdateNodeCommand({
+                        uuid: node.uuid,
+                        isConnecting: false,
+                    }),
+                );
+
+                if (!updateNodeResult.isOk) {
+                    this.logger.error(`Failed to release connecting flag for node ${node.uuid}`);
+                }
+            } catch (error) {
+                this.logger.error(
+                    `Failed to release connecting flag for node ${node.uuid}: ${error}`,
+                );
+            }
         }
     }
 

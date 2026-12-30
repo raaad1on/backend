@@ -45,6 +45,12 @@ export class RawCacheService {
         }
     }
 
+    async setNx(key: string, value: unknown, ttlSeconds: number): Promise<boolean> {
+        const raw = JSON.stringify(value);
+        const result = await this.redis.set(key, raw, 'EX', ttlSeconds, 'NX');
+        return result === 'OK';
+    }
+
     async setString(key: string, value: string, ttlSeconds?: number): Promise<void> {
         if (ttlSeconds) {
             await this.redis.set(key, value, 'EX', ttlSeconds);

@@ -12,6 +12,7 @@ import { JwtDefaultGuard } from '@common/guards/jwt-guards/def-jwt-guard';
 import { RolesGuard } from '@common/guards/roles/roles.guard';
 import { ScopesGuard } from '@common/guards/scopes';
 import { errorHandler } from '@common/helpers/error-handler.helper';
+import { getEndpointDetails } from '@libs/contracts/constants';
 import {
     CreateNodeCommand,
     DeleteNodeCommand,
@@ -37,6 +38,7 @@ import {
     DeleteNodeParamDto,
     DisableNodeParamDto,
     GetNodesResponseDto,
+    GetNodesDashboardSnapshotResponseDto,
     GetNodesTagsResponseDto,
     GetNodeParamDto,
     ProfileModificationBodyDto,
@@ -97,6 +99,26 @@ export class NodesController {
     })
     async getNodes(): Promise<GetNodesResponseDto> {
         const res = await this.nodesService.getAllNodes();
+        const data = errorHandler(res);
+        return {
+            response: data,
+        };
+    }
+
+    @Endpoint({
+        type: GetNodesDashboardSnapshotResponseDto,
+        command: {
+            endpointDetails: getEndpointDetails(
+                'snapshot',
+                'get',
+                'Get nodes dashboard snapshot',
+                { scope: 'list', kind: 'read' },
+            ),
+        },
+        httpCode: HttpStatus.OK,
+    })
+    async getNodesDashboardSnapshot(): Promise<GetNodesDashboardSnapshotResponseDto> {
+        const res = await this.nodesService.getNodesDashboardSnapshot();
         const data = errorHandler(res);
         return {
             response: data,

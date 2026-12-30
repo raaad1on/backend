@@ -24,7 +24,7 @@ import {
     UpdateNodeBodyDto,
 } from './dtos';
 import { NodesEntity } from './entities';
-import { NodeResponseModel } from './models';
+import { NodeDashboardSnapshotModel, NodeResponseModel } from './models';
 import { NodesSystemCacheService } from './nodes-system-cache.service';
 import { NodesRepository } from './repositories/nodes.repository';
 
@@ -129,6 +129,31 @@ export class NodesService {
                 nodes.map(
                     (node) =>
                         new NodeResponseModel(
+                            node,
+                            systemInfoMap.get(node.uuid) ?? {
+                                system: null,
+                                onlineUsers: null,
+                                versions: null,
+                                xrayUptime: 0,
+                            },
+                        ),
+                ),
+            );
+        } catch (error) {
+            this.logger.error(error);
+            return fail(ERRORS.GET_ALL_NODES_ERROR);
+        }
+    }
+
+    public async getNodesDashboardSnapshot(): Promise<TResult<NodeDashboardSnapshotModel[]>> {
+        try {
+            const nodes = await this.nodesRepository.findAllNodesWithoutRelations();
+            const systemInfoMap = await this.nodesSystemCacheService.getMany(nodes);
+
+            return ok(
+                nodes.map(
+                    (node) =>
+                        new NodeDashboardSnapshotModel(
                             node,
                             systemInfoMap.get(node.uuid) ?? {
                                 system: null,

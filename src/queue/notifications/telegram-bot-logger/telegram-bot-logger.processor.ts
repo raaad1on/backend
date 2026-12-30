@@ -2,11 +2,12 @@ import { Job } from 'bullmq';
 import { Worker } from 'bullmq';
 
 import { Processor, WorkerHost } from '@nestjs/bullmq';
-import { Logger, OnModuleInit, Optional } from '@nestjs/common';
+import { Logger, OnApplicationBootstrap, Optional } from '@nestjs/common';
 
 import { TelegramApiError } from '@integration-modules/notifications/telegram-bot/telegram-api.error';
 import { TelegramApiService } from '@integration-modules/notifications/telegram-bot/telegram-api.service';
 
+import { BullWorkersBootstrap } from '../../bull-workers.bootstrap';
 import { QUEUES_NAMES } from '../../queue.enum';
 import { TelegramBotLoggerJobNames } from './enums';
 import { IMessageEventPayload } from './interfaces';
@@ -20,27 +21,26 @@ import { TelegramBotLoggerQueueService } from './telegram-bot-logger.service';
         duration: 1_000,
     },
 })
-export class TelegramBotLoggerQueueProcessor extends WorkerHost implements OnModuleInit {
+export class TelegramBotLoggerQueueProcessor extends WorkerHost implements OnApplicationBootstrap {
     private readonly logger = new Logger(TelegramBotLoggerQueueProcessor.name);
 
     constructor(
         @Optional()
         private readonly telegramApiService: TelegramApiService,
         private readonly telegramBotLoggerQueueService: TelegramBotLoggerQueueService,
+        private readonly bullWorkersBootstrap: BullWorkersBootstrap,
     ) {
         super();
     }
 
-    async onModuleInit() {
+    onApplicationBootstrap(): void {
         if (!this.telegramApiService) return;
 
-        const isHealthy = await this.telegramApiService.healthcheck();
-        if (!isHealthy) {
-            this.logger.error('Telegram API is not healthy. Worker will not start.');
-            return;
-        }
-
-        this.worker.run();
+        // Worker instances exist only after BullRegistrar.register().
+        // Do not await here: Nest runs bootstrap hooks in sequence.
+        setImmediate(() => {
+            void this.startWorkerWhenReady();
+        });
     }
 
     async process(job: Job) {
@@ -55,6 +55,23 @@ export class TelegramBotLoggerQueueProcessor extends WorkerHost implements OnMod
             default:
                 this.logger.warn(`Job "${job.name}" is not handled.`);
                 break;
+        }
+    }
+
+    private async startWorkerWhenReady(): Promise<void> {
+        if (!this.telegramApiService) return;
+
+        const isHealthy = await this.telegramApiService.healthcheck();
+        if (!isHealthy) {
+            this.logger.error('Telegram API is not healthy. Worker will not start.');
+            return;
+        }
+
+        try {
+            await this.bullWorkersBootstrap.whenReady();
+            void this.worker.run();
+        } catch (error) {
+            this.logger.error(`Telegram worker failed to start: ${error}`);
         }
     }
 

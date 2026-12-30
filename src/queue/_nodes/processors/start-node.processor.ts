@@ -17,6 +17,7 @@ import { GetResolvedIntegrationsQuery } from '@modules/node-integrations/queries
 import { mergeNodeIntegrations } from '@modules/node-integrations/utils';
 import { GetPluginByUuidQuery } from '@modules/node-plugins/queries/get-plugin-by-uuid';
 import { UpdateNodeCommand } from '@modules/nodes/commands/update-node';
+import { NodeConnectionAlertService } from '@modules/nodes/node-connection-alert.service';
 import { GetNodeByUuidQuery } from '@modules/nodes/queries/get-node-by-uuid';
 import { GetPreparedConfigWithUsersQuery } from '@modules/users/queries/get-prepared-config-with-users';
 
@@ -27,6 +28,7 @@ import { NodesQueuesService } from '../nodes-queues.service';
 
 @Processor(QUEUES_NAMES.NODES.START, {
     concurrency: 40,
+    lockDuration: 180_000,
 })
 export class StartNodeProcessor extends WorkerHost {
     private readonly logger = new Logger(StartNodeProcessor.name);
@@ -38,14 +40,15 @@ export class StartNodeProcessor extends WorkerHost {
         private readonly eventEmitter: EventEmitter2,
         private readonly commandBus: CommandBus,
         private readonly rawCacheService: RawCacheService,
+        private readonly nodeConnectionAlertService: NodeConnectionAlertService,
     ) {
         super();
     }
 
     async process(job: Job<{ nodeUuid: string; force?: boolean }>) {
-        try {
-            const { nodeUuid, force } = job.data;
+        const { nodeUuid, force } = job.data;
 
+        try {
             const nodeCheckup = await this.queryBus.execute(new GetNodeByUuidQuery(nodeUuid));
 
             if (!nodeCheckup.isOk) {
@@ -58,12 +61,6 @@ export class StartNodeProcessor extends WorkerHost {
             if (node.isConnecting) {
                 return;
             }
-
-            await this.rawCacheService.delMany([
-                CACHE_KEYS.NODE_SYSTEM_STATS(nodeUuid),
-                CACHE_KEYS.NODE_USERS_ONLINE(nodeUuid),
-                CACHE_KEYS.NODE_XRAY_UPTIME(nodeUuid),
-            ]);
 
             if (node.activeInbounds.length === 0 || !node.activeConfigProfileUuid) {
                 this.logger.warn(
@@ -113,6 +110,7 @@ export class StartNodeProcessor extends WorkerHost {
                         isConnecting: false,
                     }),
                 );
+                await this.noteDisconnectIfWasConnected(node.uuid, node.isConnected);
 
                 this.logger.error(
                     `Pre-check failed. Node: ${node.uuid} – ${node.address}:${node.port}, error: ${xrayStatusResponse.message}`,
@@ -131,6 +129,7 @@ export class StartNodeProcessor extends WorkerHost {
                         isConnecting: false,
                     }),
                 );
+                await this.noteDisconnectIfWasConnected(node.uuid, node.isConnected);
 
                 this.logger.error(
                     `Outdated version ${xrayStatusResponse.response.nodeVersion} of Remnawave Node. Please upgrade to the latest version (>= 2.7.0).`,
@@ -152,6 +151,11 @@ export class StartNodeProcessor extends WorkerHost {
 
                 if (!getNodePluginResult.isOk) {
                     this.logger.error(`Failed to get node plugin: ${getNodePluginResult.message}`);
+                    await this.releaseStartLock(
+                        node.uuid,
+                        `Failed to get node plugin: ${getNodePluginResult.message}`,
+                        node.isConnected,
+                    );
                     return;
                 }
                 const { response: nodePlugin } = getNodePluginResult;
@@ -183,6 +187,7 @@ export class StartNodeProcessor extends WorkerHost {
                         lastStatusChange: new Date(),
                     }),
                 );
+                await this.noteDisconnectIfWasConnected(node.uuid, node.isConnected);
 
                 this.logger.error(
                     `Failed to sync node plugins: ${syncNodePluginsResponse.message}`,
@@ -255,11 +260,20 @@ export class StartNodeProcessor extends WorkerHost {
                         isConnecting: false,
                     }),
                 );
+                await this.noteDisconnectIfWasConnected(node.uuid, node.isConnected);
 
                 return;
             }
 
             const nodeResponse = startNodeResult.response;
+
+            const versions =
+                nodeResponse.nodeInformation.version && nodeResponse.version
+                    ? {
+                          xray: nodeResponse.version,
+                          node: nodeResponse.nodeInformation.version,
+                      }
+                    : null;
 
             await this.rawCacheService.setMany([
                 {
@@ -268,13 +282,7 @@ export class StartNodeProcessor extends WorkerHost {
                 },
                 {
                     key: CACHE_KEYS.NODE_VERSIONS(node.uuid),
-                    value:
-                        nodeResponse.nodeInformation.version && nodeResponse.version
-                            ? {
-                                  xray: nodeResponse.version,
-                                  node: nodeResponse.nodeInformation.version,
-                              }
-                            : null,
+                    value: versions,
                 },
                 {
                     key: CACHE_KEYS.NODE_SYSTEM_STATS(node.uuid),
@@ -298,16 +306,55 @@ export class StartNodeProcessor extends WorkerHost {
                 return;
             }
 
-            if (!node.isConnected && nodeResponse.isStarted) {
-                this.eventEmitter.emit(
-                    EVENTS.NODE.CONNECTION_RESTORED,
-                    new NodeEvent(updateNodeResult.response, EVENTS.NODE.CONNECTION_RESTORED),
-                );
+            if (!nodeResponse.isStarted) {
+                await this.noteDisconnectIfWasConnected(node.uuid, node.isConnected);
+            } else if (!node.isConnected) {
+                if (await this.nodeConnectionAlertService.consumeRestore(node.uuid)) {
+                    this.eventEmitter.emit(
+                        EVENTS.NODE.CONNECTION_RESTORED,
+                        new NodeEvent(updateNodeResult.response, EVENTS.NODE.CONNECTION_RESTORED),
+                    );
+                }
             }
 
             return;
         } catch (error) {
             this.logger.error(`Error handling "${NODES_JOB_NAMES.START_NODE}" job: ${error}`);
+            await this.releaseStartLock(nodeUuid, 'Failed to start node', false);
         }
+    }
+
+    private async releaseStartLock(
+        nodeUuid: string,
+        message: string | null,
+        wasConnected: boolean,
+    ): Promise<void> {
+        const updateNodeResult = await this.commandBus.execute(
+            new UpdateNodeCommand({
+                uuid: nodeUuid,
+                isConnecting: false,
+                isConnected: false,
+                lastStatusChange: new Date(),
+                lastStatusMessage: message,
+            }),
+        );
+
+        if (!updateNodeResult.isOk) {
+            this.logger.error(`Failed to release start lock for node ${nodeUuid}`);
+            return;
+        }
+
+        await this.noteDisconnectIfWasConnected(nodeUuid, wasConnected);
+    }
+
+    private async noteDisconnectIfWasConnected(
+        nodeUuid: string,
+        wasConnected: boolean,
+    ): Promise<void> {
+        if (!wasConnected) {
+            return;
+        }
+
+        await this.nodeConnectionAlertService.noteDisconnect(nodeUuid);
     }
 }

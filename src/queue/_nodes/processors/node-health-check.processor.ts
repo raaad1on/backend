@@ -10,10 +10,12 @@ import { GetSystemStatsCommand } from '@remnawave/node-contract';
 import { AxiosService, INodeConnectionOpts } from '@common/axios';
 import { RawCacheService } from '@common/raw-cache';
 import { CACHE_KEYS, CACHE_KEYS_TTL, EVENTS } from '@libs/contracts/constants';
+import { TNodeSystemInfo } from '@libs/contracts/models';
 
 import { NodeEvent } from '@integration-modules/notifications/interfaces';
 
 import { UpdateNodeCommand } from '@modules/nodes/commands/update-node';
+import { NodeConnectionAlertService } from '@modules/nodes/node-connection-alert.service';
 
 import { NodesQueuesService } from '@queue/_nodes';
 import { QUEUES_NAMES } from '@queue/queue.enum';
@@ -33,6 +35,7 @@ export class NodeHealthCheckQueueProcessor extends WorkerHost {
         private readonly axios: AxiosService,
         private readonly nodesQueuesService: NodesQueuesService,
         private readonly rawCacheService: RawCacheService,
+        private readonly nodeConnectionAlertService: NodeConnectionAlertService,
     ) {
         super();
     }
@@ -89,7 +92,11 @@ export class NodeHealthCheckQueueProcessor extends WorkerHost {
         connectionOpts: INodeConnectionOpts,
         nodeUuid: string,
         isConnected: boolean,
-        stats: GetSystemStatsCommand.Response['response'],
+        stats: GetSystemStatsCommand.Response['response'] & {
+            system: GetSystemStatsCommand.Response['response']['system'] & {
+                info?: TNodeSystemInfo;
+            };
+        },
     ) {
         if (stats.xrayInfo === null) {
             this.logger.error(`Node ${nodeUuid} – xrayInfo is null`);
@@ -119,6 +126,8 @@ export class NodeHealthCheckQueueProcessor extends WorkerHost {
             },
         ]);
 
+        await this.restoreSystemInfo(nodeUuid, stats.system.info);
+
         const reports = stats.plugins.torrentBlocker.reportsCount;
         if (reports !== undefined && reports > 0) {
             await this.nodesQueuesService.collectReports({
@@ -143,13 +152,23 @@ export class NodeHealthCheckQueueProcessor extends WorkerHost {
 
             await this.nodesQueuesService.startNode({ nodeUuid });
 
-            this.eventEmitter.emit(
-                EVENTS.NODE.CONNECTION_RESTORED,
-                new NodeEvent(nodeUpdatedResponse.response, EVENTS.NODE.CONNECTION_RESTORED),
-            );
+            if (await this.nodeConnectionAlertService.consumeRestore(nodeUuid)) {
+                this.eventEmitter.emit(
+                    EVENTS.NODE.CONNECTION_RESTORED,
+                    new NodeEvent(nodeUpdatedResponse.response, EVENTS.NODE.CONNECTION_RESTORED),
+                );
+            }
         }
 
         return;
+    }
+
+    private async restoreSystemInfo(nodeUuid: string, reportedInfo?: TNodeSystemInfo) {
+        if (!reportedInfo) {
+            return;
+        }
+
+        await this.rawCacheService.set(CACHE_KEYS.NODE_SYSTEM_INFO(nodeUuid), reportedInfo);
     }
 
     private async handleDisconnectedNode(
@@ -176,9 +195,14 @@ export class NodeHealthCheckQueueProcessor extends WorkerHost {
             return;
         }
 
-        await this.nodesQueuesService.startNode({ nodeUuid });
+        await this.nodesQueuesService.startNode({
+            nodeUuid,
+            force: await this.shouldForceStatsRestart(nodeUuid, message),
+        });
 
         if (isConnected) {
+            await this.nodeConnectionAlertService.noteDisconnect(nodeUuid);
+        } else if (await this.nodeConnectionAlertService.shouldAnnounceLost(nodeUuid)) {
             this.eventEmitter.emit(
                 EVENTS.NODE.CONNECTION_LOST,
                 new NodeEvent(newNodeEntity.response, EVENTS.NODE.CONNECTION_LOST),
@@ -190,5 +214,27 @@ export class NodeHealthCheckQueueProcessor extends WorkerHost {
         );
 
         return;
+    }
+
+    private async shouldForceStatsRestart(
+        nodeUuid: string,
+        message: string | undefined,
+    ): Promise<boolean> {
+        if (message !== 'Failed to get system stats') {
+            return false;
+        }
+
+        try {
+            return await this.rawCacheService.setNx(
+                CACHE_KEYS.NODE_STATS_FORCE_RESTART(nodeUuid),
+                1,
+                CACHE_KEYS_TTL.NODE_STATS_FORCE_RESTART,
+            );
+        } catch (error) {
+            this.logger.error(
+                `Failed to set stats restart cooldown for node ${nodeUuid}: ${error}`,
+            );
+            return false;
+        }
     }
 }

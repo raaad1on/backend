@@ -86,11 +86,48 @@ export class NodesQueuesService implements OnApplicationBootstrap {
     }
 
     public async startNode(payload: { nodeUuid: string; force?: boolean }) {
-        return this.startNodeQueue.add(NODES_JOB_NAMES.START_NODE, payload, {
-            jobId: `${NODES_JOB_NAMES.START_NODE}-${payload.nodeUuid}`,
-            removeOnComplete: true,
-            removeOnFail: true,
-        });
+        try {
+            return await this.startNodeQueue.add(NODES_JOB_NAMES.START_NODE, payload, {
+                jobId: `${NODES_JOB_NAMES.START_NODE}-${payload.nodeUuid}`,
+                removeOnComplete: true,
+                removeOnFail: true,
+            });
+        } catch (error) {
+            const message = error instanceof Error ? error.message : String(error);
+            if (message.includes('already exists') || message.includes('Job with id')) {
+                this.logger.warn(
+                    `Start job for node ${payload.nodeUuid} is already queued or running`,
+                );
+                return;
+            }
+
+            throw error;
+        }
+    }
+
+    public async isNodeStartInFlight(nodeUuid: string): Promise<boolean> {
+        const job = await this.startNodeQueue.getJob(
+            `${NODES_JOB_NAMES.START_NODE}-${nodeUuid}`,
+        );
+        if (job) {
+            const state = await job.getState();
+            if (
+                state === 'active' ||
+                state === 'waiting' ||
+                state === 'delayed' ||
+                state === 'prioritized' ||
+                state === 'waiting-children'
+            ) {
+                return true;
+            }
+        }
+
+        const [profileJobs, startAllJobs] = await Promise.all([
+            this.startAllNodesByProfileQueue.getJobs(['active', 'waiting', 'delayed']),
+            this.startAllNodesQueue.getJobs(['active', 'waiting', 'delayed']),
+        ]);
+
+        return profileJobs.length > 0 || startAllJobs.length > 0;
     }
 
     public async stopNode(payload: { nodeUuid: string; isNeedToBeDeleted: boolean }) {
@@ -152,6 +189,11 @@ export class NodesQueuesService implements OnApplicationBootstrap {
         force?: boolean;
     }) {
         return this.startAllNodesByProfileQueue.add(NODES_JOB_NAMES.START_ALL_BY_PROFILE, payload, {
+            attempts: 8,
+            backoff: {
+                type: 'exponential',
+                delay: 2_000,
+            },
             deduplication: {
                 id: payload.profileUuid,
             },
@@ -160,6 +202,11 @@ export class NodesQueuesService implements OnApplicationBootstrap {
 
     public async startAllNodes(payload: { emitter: string; force?: boolean }) {
         return this.startAllNodesQueue.add(NODES_JOB_NAMES.START_ALL_NODES, payload, {
+            attempts: 8,
+            backoff: {
+                type: 'exponential',
+                delay: 2_000,
+            },
             deduplication: {
                 id: NODES_JOB_NAMES.START_ALL_NODES,
             },

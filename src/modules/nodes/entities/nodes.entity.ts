@@ -24,6 +24,7 @@ export class NodesEntity implements Nodes {
     public trafficResetDay: null | number;
     public trafficLimitBytes: bigint | null;
     public trafficUsedBytes: bigint | null;
+    public channelLimitBitsPerSec: bigint | null;
     public notifyPercent: null | number;
 
     public viewPosition: number;

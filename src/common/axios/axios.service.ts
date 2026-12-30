@@ -46,6 +46,21 @@ import { GetNodeJwtCommand } from '@modules/keygen/commands/get-node-jwt';
 import { fail, ok, TResult } from '../types';
 import { INodeConnectionOpts, INodeRequestOpts, IMtlsOptions } from './axios.interfaces';
 import { MtlsSocksProxyAgent } from './mtls-agent';
+import {
+    GET_OBSERVATORY_PATH,
+    GET_OBSERVATORY_TIMEOUT_MS,
+    INodeObservatorySnapshot,
+    TGetObservatoryResult,
+} from './node-observatory.contract';
+
+export type {
+    INodeObservatoryHealthPing,
+    INodeObservatoryOutbound,
+    INodeObservatorySnapshot,
+    TGetObservatoryResult,
+    TNodeObservatoryErrorKind,
+} from './node-observatory.contract';
+export { GET_OBSERVATORY_PATH, GET_OBSERVATORY_TIMEOUT_MS } from './node-observatory.contract';
 
 const EMPTY_BODY: Readonly<Record<string, never>> = {};
 const MAX_NODE_ERROR_LENGTH = 2000;
@@ -349,6 +364,95 @@ export class AxiosService {
             logAxiosError: false,
             timeout: 15_000,
         });
+    }
+
+    public async getObservatory(opts: INodeConnectionOpts): Promise<TGetObservatoryResult> {
+        const url = this.getNodeUrl(opts.address, GET_OBSERVATORY_PATH, opts.port);
+        const httpsAgent = this.resolveAgent(opts.proxyUrl);
+
+        try {
+            const response = await this.axiosInstance.get<{ response: INodeObservatorySnapshot }>(
+                url,
+                {
+                    httpsAgent,
+                    timeout: GET_OBSERVATORY_TIMEOUT_MS,
+                },
+            );
+
+            const snapshot = response.data?.response;
+
+            if (
+                !snapshot ||
+                typeof snapshot.collectedAt !== 'string' ||
+                !Array.isArray(snapshot.outbounds)
+            ) {
+                return {
+                    ok: false,
+                    kind: 'node-error',
+                    message: 'Invalid observatory response',
+                };
+            }
+
+            return {
+                ok: true,
+                collectedAt: snapshot.collectedAt,
+                outbounds: snapshot.outbounds,
+            };
+        } catch (error) {
+            return this.mapObservatoryError(error);
+        }
+    }
+
+    private mapObservatoryError(error: unknown): TGetObservatoryResult {
+        if (!(error instanceof AxiosError)) {
+            return {
+                ok: false,
+                kind: 'node-error',
+                message: error instanceof Error ? error.message : String(error),
+            };
+        }
+
+        const status = error.response?.status;
+
+        if (status === 404) {
+            return {
+                ok: false,
+                kind: 'missing-endpoint',
+                message: this.extractNodeError(error),
+            };
+        }
+
+        if (status !== undefined) {
+            return {
+                ok: false,
+                kind: 'node-error',
+                message: this.extractNodeError(error),
+            };
+        }
+
+        if (this.isAxiosTimeout(error)) {
+            return {
+                ok: false,
+                kind: 'timeout',
+                message: error.message,
+            };
+        }
+
+        return {
+            ok: false,
+            kind: 'unreachable',
+            message: error.message,
+        };
+    }
+
+    private isAxiosTimeout(error: AxiosError): boolean {
+        return (
+            error.code === AxiosError.ECONNABORTED ||
+            error.code === AxiosError.ETIMEDOUT ||
+            error.code === 'ECONNABORTED' ||
+            error.code === 'ETIMEDOUT' ||
+            /timeout/i.test(error.message)
+        );
     }
 
     public async getCombinedStats(

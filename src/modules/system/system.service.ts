@@ -1,4 +1,4 @@
-import { ERRORS, INTERNAL_CACHE_KEYS } from '@contract/constants';
+import { CACHE_KEYS, CACHE_KEYS_TTL, ERRORS, INTERNAL_CACHE_KEYS } from '@contract/constants';
 import { encodeURLSafe } from '@stablelib/base64';
 import { generateKeyPair } from '@stablelib/x25519';
 import axios, { AxiosError } from 'axios';
@@ -152,11 +152,8 @@ export class SystemService implements OnApplicationBootstrap {
 
     public async getStats(): Promise<TResult<GetStatsResponseModel>> {
         try {
-            const userStats = await this.getShortUserStats();
-            const onlineUsers = await this.queryBus.execute(new CountOnlineUsersQuery());
-            const nodesSumLifetime = await this.queryBus.execute(new GetSumLifetimeQuery());
-
-            if (!userStats.isOk || !nodesSumLifetime.isOk || !onlineUsers.isOk) {
+            const heavyStats = await this.getHeavySystemStats();
+            if (!heavyStats.isOk) {
                 return fail(ERRORS.GET_USER_STATS_ERROR);
             }
 
@@ -174,12 +171,9 @@ export class SystemService implements OnApplicationBootstrap {
                     },
                     uptime: os.uptime(),
                     timestamp: Date.now(),
-                    users: userStats.response.statusCounts,
-                    onlineStats: userStats.response.onlineStats,
-                    nodes: {
-                        totalOnline: onlineUsers.response.usersOnline,
-                        totalBytesLifetime: nodesSumLifetime.response.totalBytes,
-                    },
+                    users: heavyStats.response.users,
+                    onlineStats: heavyStats.response.onlineStats,
+                    nodes: heavyStats.response.nodes,
                 }),
             );
         } catch (error) {
@@ -468,6 +462,175 @@ export class SystemService implements OnApplicationBootstrap {
     private async getShortUserStats(): Promise<TResult<ShortUserStats>> {
         return this.queryBus.execute<GetShortUserStatsQuery, TResult<ShortUserStats>>(
             new GetShortUserStatsQuery(),
+        );
+    }
+
+    private async getHeavySystemStats(): Promise<
+        TResult<{
+            users: ShortUserStats['statusCounts'];
+            onlineStats: ShortUserStats['onlineStats'];
+            nodes: {
+                totalOnline: number;
+                totalBytesLifetime: string;
+            };
+        }>
+    > {
+        const cached = await this.readHeavySystemStatsCache();
+        if (cached) {
+            return ok(cached);
+        }
+
+        const locked = await this.tryLockHeavySystemStats();
+        if (!locked) {
+            const waited = await this.waitForHeavySystemStatsCache();
+            if (waited) {
+                return ok(waited);
+            }
+        }
+
+        const computed = await this.computeHeavySystemStats();
+        if (!computed.isOk) {
+            return computed;
+        }
+
+        await this.writeHeavySystemStatsCache(computed.response);
+        return computed;
+    }
+
+    private async computeHeavySystemStats(): Promise<
+        TResult<{
+            users: ShortUserStats['statusCounts'];
+            onlineStats: ShortUserStats['onlineStats'];
+            nodes: {
+                totalOnline: number;
+                totalBytesLifetime: string;
+            };
+        }>
+    > {
+        const userStats = await this.getShortUserStats();
+        const onlineUsers = await this.queryBus.execute(new CountOnlineUsersQuery());
+        const nodesSumLifetime = await this.queryBus.execute(new GetSumLifetimeQuery());
+
+        if (!userStats.isOk || !nodesSumLifetime.isOk || !onlineUsers.isOk) {
+            return fail(ERRORS.GET_USER_STATS_ERROR);
+        }
+
+        return ok({
+            users: userStats.response.statusCounts,
+            onlineStats: userStats.response.onlineStats,
+            nodes: {
+                totalOnline: onlineUsers.response.usersOnline,
+                totalBytesLifetime: nodesSumLifetime.response.totalBytes,
+            },
+        });
+    }
+
+    private async readHeavySystemStatsCache(): Promise<{
+        users: ShortUserStats['statusCounts'];
+        onlineStats: ShortUserStats['onlineStats'];
+        nodes: {
+            totalOnline: number;
+            totalBytesLifetime: string;
+        };
+    } | null> {
+        try {
+            const cached = await this.rawCacheService.get<{
+                users: ShortUserStats['statusCounts'];
+                onlineStats: ShortUserStats['onlineStats'];
+                nodes: {
+                    totalOnline: number;
+                    totalBytesLifetime: string;
+                };
+            }>(CACHE_KEYS.SYSTEM_STATS_HEAVY);
+
+            return this.isHeavySystemStats(cached) ? cached : null;
+        } catch (error) {
+            this.logger.error(`Failed to read system stats cache: ${error}`);
+            return null;
+        }
+    }
+
+    private async writeHeavySystemStatsCache(value: {
+        users: ShortUserStats['statusCounts'];
+        onlineStats: ShortUserStats['onlineStats'];
+        nodes: {
+            totalOnline: number;
+            totalBytesLifetime: string;
+        };
+    }): Promise<void> {
+        try {
+            await this.rawCacheService.set(
+                CACHE_KEYS.SYSTEM_STATS_HEAVY,
+                value,
+                CACHE_KEYS_TTL.SYSTEM_STATS_HEAVY,
+            );
+        } catch (error) {
+            this.logger.error(`Failed to write system stats cache: ${error}`);
+        }
+    }
+
+    private async tryLockHeavySystemStats(): Promise<boolean> {
+        try {
+            return await this.rawCacheService.setNx(
+                CACHE_KEYS.SYSTEM_STATS_HEAVY_LOCK,
+                1,
+                CACHE_KEYS_TTL.SYSTEM_STATS_HEAVY_LOCK,
+            );
+        } catch (error) {
+            this.logger.error(`Failed to lock system stats cache: ${error}`);
+            return true;
+        }
+    }
+
+    private async waitForHeavySystemStatsCache(): Promise<{
+        users: ShortUserStats['statusCounts'];
+        onlineStats: ShortUserStats['onlineStats'];
+        nodes: {
+            totalOnline: number;
+            totalBytesLifetime: string;
+        };
+    } | null> {
+        for (let attempt = 0; attempt < 5; attempt++) {
+            await new Promise((resolve) => setTimeout(resolve, 150));
+            const cached = await this.readHeavySystemStatsCache();
+            if (cached) {
+                return cached;
+            }
+        }
+
+        return null;
+    }
+
+    private isHeavySystemStats(
+        value: {
+            users?: ShortUserStats['statusCounts'];
+            onlineStats?: ShortUserStats['onlineStats'];
+            nodes?: {
+                totalOnline?: number;
+                totalBytesLifetime?: string;
+            };
+        } | null,
+    ): value is {
+        users: ShortUserStats['statusCounts'];
+        onlineStats: ShortUserStats['onlineStats'];
+        nodes: {
+            totalOnline: number;
+            totalBytesLifetime: string;
+        };
+    } {
+        return Boolean(
+            value &&
+                value.users &&
+                typeof value.users.totalUsers === 'number' &&
+                value.users.statusCounts &&
+                value.onlineStats &&
+                typeof value.onlineStats.onlineNow === 'number' &&
+                typeof value.onlineStats.lastDay === 'number' &&
+                typeof value.onlineStats.lastWeek === 'number' &&
+                typeof value.onlineStats.neverOnline === 'number' &&
+                value.nodes &&
+                typeof value.nodes.totalOnline === 'number' &&
+                typeof value.nodes.totalBytesLifetime === 'string',
         );
     }
 

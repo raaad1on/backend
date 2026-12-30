@@ -65,4 +65,46 @@ ${nodeHeader("<tg-emoji emoji-id='5431577498364158238'>📊</tg-emoji>", 'nodeTr
 <b>Traffic reset day:</b> <code>${e.node.trafficResetDay}</code>
 <b>Percent:</b> <code>${e.node.notifyPercent} %</code>`;
     },
+
+    [EVENTS.NODE.CHANNEL_HIGH]: (e) => `
+${nodeHeader("<tg-emoji emoji-id='5431577498364158238'>📊</tg-emoji>", 'nodeChannelHigh', 'Channel utilization above 90%')}
+<b>Name:</b> <code>${e.node.name}</code>
+<b>Utilization:</b> <code>${e.meta?.percent}%</code>
+<b>Speed:</b> <code>${e.meta?.used}/s</code> <b>/</b> <code>${e.meta?.ceiling}/s</code>
+<b>Held for:</b> <code>${e.meta?.durationMin} min</code>
+<b>Address:</b> <code>${e.node.address}:${e.node.port}</code>`,
+
+    [EVENTS.NODE.CHANNEL_NORMAL]: (e) => `
+${nodeHeader("<tg-emoji emoji-id='5449683594425410231'>❇️</tg-emoji>", 'nodeChannelNormal', 'Channel utilization back to normal')}
+<b>Name:</b> <code>${e.node.name}</code>
+<b>Utilization:</b> <code>${e.meta?.percent}%</code>
+<b>Speed:</b> <code>${e.meta?.used}/s</code> <b>/</b> <code>${e.meta?.ceiling}/s</code>
+<b>Address:</b> <code>${e.node.address}:${e.node.port}</code>`,
+
+    [EVENTS.NODE.LOAD_HIGH]: (e) => `
+${nodeHeader("<tg-emoji emoji-id='5447644880824181073'>⚠️</tg-emoji>", 'nodeLoadHigh', 'Load average above 90%')}
+<b>Name:</b> <code>${e.node.name}</code>
+<b>Load:</b> <code>${e.meta?.percent}%</code>
+<b>LA 1m:</b> <code>${e.meta?.loadAvg}</code> <b>/</b> <code>${e.meta?.cpus} cores</code>
+<b>Held for:</b> <code>${e.meta?.durationMin} min</code>
+<b>Address:</b> <code>${e.node.address}:${e.node.port}</code>`,
+
+    [EVENTS.NODE.LOAD_NORMAL]: (e) => `
+${nodeHeader("<tg-emoji emoji-id='5449683594425410231'>❇️</tg-emoji>", 'nodeLoadNormal', 'Load average back to normal')}
+<b>Name:</b> <code>${e.node.name}</code>
+<b>Load:</b> <code>${e.meta?.percent}%</code>
+<b>LA 1m:</b> <code>${e.meta?.loadAvg}</code> <b>/</b> <code>${e.meta?.cpus} cores</code>
+<b>Address:</b> <code>${e.node.address}:${e.node.port}</code>`,
+
+    [EVENTS.NODE.BALANCER_DEGRADED]: (e) => `
+${nodeHeader("<tg-emoji emoji-id='5447183459602669338'>🚨</tg-emoji>", 'nodeBalancerDegraded', 'Balancer live outbounds below 1/3')}
+<b>Name:</b> <code>${e.node.name}</code>
+<b>Balancers:</b> <code>${e.meta?.balancers}</code>
+<b>Held for:</b> <code>${e.meta?.durationMin} min</code>
+<b>Address:</b> <code>${e.node.address}:${e.node.port}</code>`,
+
+    [EVENTS.NODE.BALANCER_RECOVERED]: (e) => `
+${nodeHeader("<tg-emoji emoji-id='5449683594425410231'>❇️</tg-emoji>", 'nodeBalancerRecovered', 'Balancer live outbounds restored')}
+<b>Name:</b> <code>${e.node.name}</code>
+<b>Address:</b> <code>${e.node.address}:${e.node.port}</code>`,
 };

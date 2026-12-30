@@ -6,11 +6,66 @@ import { RawCacheService } from '@common/raw-cache';
 
 import { INodeHotCache, INodeSystem, INodeVersions } from './interfaces';
 
+const EMPTY_NODE_SYSTEM_INFO: INodeSystem['info'] = {
+    arch: '',
+    cpus: 1,
+    cpuModel: '',
+    memoryTotal: 0,
+    hostname: '',
+    platform: '',
+    release: '',
+    type: '',
+    version: '',
+    networkInterfaces: [],
+};
+
+type TNodeCacheSource = {
+    uuid: string;
+};
+
+function parseInfo(raw: unknown): INodeSystem['info'] | null {
+    if (!raw || typeof raw !== 'object') {
+        return null;
+    }
+
+    const info = raw as Partial<INodeSystem['info']>;
+    if (typeof info.memoryTotal !== 'number' || typeof info.cpus !== 'number') {
+        return null;
+    }
+
+    return info as INodeSystem['info'];
+}
+
+function parseVersions(raw: unknown): INodeVersions | null {
+    if (!raw || typeof raw !== 'object') {
+        return null;
+    }
+
+    const versions = raw as Partial<INodeVersions>;
+    if (typeof versions.xray !== 'string' || typeof versions.node !== 'string') {
+        return null;
+    }
+
+    return { xray: versions.xray, node: versions.node };
+}
+
+function parseJson<T>(raw: unknown): T | null {
+    if (typeof raw !== 'string' || raw.length === 0) {
+        return null;
+    }
+
+    try {
+        return JSON.parse(raw) as T;
+    } catch {
+        return null;
+    }
+}
+
 @Injectable()
 export class NodesSystemCacheService {
     constructor(private readonly rawCacheService: RawCacheService) {}
 
-    async getMany(nodes: { uuid: string }[]): Promise<Map<string, INodeHotCache>> {
+    async getMany(nodes: TNodeCacheSource[]): Promise<Map<string, INodeHotCache>> {
         const pipe = this.rawCacheService.createPipeline();
         for (const node of nodes) {
             pipe.get(CACHE_KEYS.NODE_SYSTEM_INFO(node.uuid));
@@ -31,7 +86,7 @@ export class NodesSystemCacheService {
                     system: null,
                     versions: null,
                     xrayUptime: 0,
-                    onlineUsers: 0,
+                    onlineUsers: null,
                 });
             }
             return map;
@@ -45,17 +100,21 @@ export class NodesSystemCacheService {
             const [versionsErr, rawVersions] = results[base + 3];
             const [uptimeErr, rawUptime] = results[base + 4];
 
-            const system =
-                !infoErr && !statsErr && rawInfo && rawStats
-                    ? {
-                          info: JSON.parse(rawInfo as string),
-                          stats: JSON.parse(rawStats as string),
-                      }
-                    : null;
+            const stats = !statsErr ? parseJson<INodeSystem['stats']>(rawStats) : null;
+            const info = !infoErr ? parseInfo(parseJson(rawInfo)) : null;
+            const system = stats
+                ? {
+                      info: info ?? EMPTY_NODE_SYSTEM_INFO,
+                      stats,
+                  }
+                : null;
 
-            const versions = !versionsErr && rawVersions ? JSON.parse(rawVersions as string) : null;
+            const versions = !versionsErr ? parseVersions(parseJson(rawVersions)) : null;
             const xrayUptime = !uptimeErr && rawUptime ? Number(rawUptime) : 0;
-            const onlineUsers = !onlineErr && rawOnline ? Number(rawOnline) : 0;
+            const onlineUsers =
+                !onlineErr && rawOnline !== null && rawOnline !== undefined
+                    ? Number(rawOnline)
+                    : null;
 
             map.set(nodes[i].uuid, { system, versions, xrayUptime, onlineUsers });
         }
@@ -64,23 +123,28 @@ export class NodesSystemCacheService {
     }
 
     async getOne(uuid: string): Promise<INodeHotCache> {
-        const [info, stats, versions, xrayUptime, onlineUsers] = await Promise.all([
+        const [info, stats, versions, xrayUptime, rawOnline] = await Promise.all([
             this.rawCacheService.get<INodeSystem['info']>(CACHE_KEYS.NODE_SYSTEM_INFO(uuid)),
             this.rawCacheService.get<INodeSystem['stats']>(CACHE_KEYS.NODE_SYSTEM_STATS(uuid)),
             this.rawCacheService.get<INodeVersions>(CACHE_KEYS.NODE_VERSIONS(uuid)),
             this.rawCacheService.getNumber(CACHE_KEYS.NODE_XRAY_UPTIME(uuid)),
-            this.rawCacheService.getNumber(CACHE_KEYS.NODE_USERS_ONLINE(uuid)),
+            this.rawCacheService.get<number | string>(CACHE_KEYS.NODE_USERS_ONLINE(uuid)),
         ]);
 
-        let system: INodeSystem | null = null;
-        if (info && stats) {
-            system = {
-                info: info,
-                stats: stats,
-            };
-        }
+        const resolvedInfo = parseInfo(info);
+        const system = stats
+            ? {
+                  info: resolvedInfo ?? EMPTY_NODE_SYSTEM_INFO,
+                  stats,
+              }
+            : null;
 
-        return { system, versions, xrayUptime, onlineUsers };
+        return {
+            system,
+            versions: parseVersions(versions),
+            xrayUptime,
+            onlineUsers: rawOnline === null || rawOnline === undefined ? null : Number(rawOnline),
+        };
     }
 
     async delete(uuid: string): Promise<void> {

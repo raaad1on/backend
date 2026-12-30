@@ -25,7 +25,9 @@ import {
     GenerateX25519Command,
     GetBandwidthStatsCommand,
     GetMetadataCommand,
+    GetNodesBalancersCommand,
     GetNodesMetricsCommand,
+    GetNodesObservatoryCommand,
     GetNodesStatisticsCommand,
     GetRecapCommand,
     GetRemnawaveHealthCommand,
@@ -40,7 +42,9 @@ import { ROLE } from '@libs/contracts/constants';
 import {
     GetBandwidthStatsQueryDto,
     GetBandwidthStatsResponseDto,
+    GetNodesBalancersResponseDto,
     GetNodesMetricsResponseDto,
+    GetNodesObservatoryResponseDto,
     GetNodesStatisticsResponseDto,
     GetRemnawaveHealthResponseDto,
     GetStatsResponseDto,
@@ -54,6 +58,8 @@ import {
     GetStatsDigestResponseDto,
     GetConfigurationResponseDto,
 } from './dtos';
+import { NodesBalancersService } from './nodes-balancers.service';
+import { NodesObservatoryService } from './nodes-observatory.service';
 import { RouteCounterService } from './route-counter.service';
 import { SystemService } from './system.service';
 
@@ -68,6 +74,8 @@ export class SystemController {
     constructor(
         private readonly systemService: SystemService,
         private readonly routeCounterService: RouteCounterService,
+        private readonly nodesObservatoryService: NodesObservatoryService,
+        private readonly nodesBalancersService: NodesBalancersService,
     ) {}
 
     @Endpoint({
@@ -163,6 +171,34 @@ export class SystemController {
     })
     async getNodesMetrics(): Promise<GetNodesMetricsResponseDto> {
         const result = await this.systemService.getNodesMetrics();
+
+        const data = errorHandler(result);
+        return {
+            response: data,
+        };
+    }
+
+    @Endpoint({
+        command: GetNodesObservatoryCommand,
+        httpCode: HttpStatus.OK,
+        type: GetNodesObservatoryResponseDto,
+    })
+    async getNodesObservatory(): Promise<GetNodesObservatoryResponseDto> {
+        const result = await this.nodesObservatoryService.getNodesObservatory();
+
+        const data = errorHandler(result);
+        return {
+            response: data,
+        };
+    }
+
+    @Endpoint({
+        command: GetNodesBalancersCommand,
+        httpCode: HttpStatus.OK,
+        type: GetNodesBalancersResponseDto,
+    })
+    async getNodesBalancers(): Promise<GetNodesBalancersResponseDto> {
+        const result = await this.nodesBalancersService.getNodesBalancers();
 
         const data = errorHandler(result);
         return {

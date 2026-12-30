@@ -5,7 +5,7 @@ import { Logger, Scope } from '@nestjs/common';
 import { QueryBus } from '@nestjs/cqrs';
 
 import { NodesEntity } from '@modules/nodes';
-import { FindNodesByCriteriaQuery } from '@modules/nodes/queries/find-nodes-by-criteria';
+import { GetEnabledNodesQuery } from '@modules/nodes/queries/get-enabled-nodes';
 
 import { NodesQueuesService } from '@queue/_nodes';
 
@@ -43,14 +43,10 @@ export class StartAllNodesQueueProcessor extends WorkerHost {
 
     private async handleStartAllNodes(job: Job<{ emitter: string; force?: boolean }>) {
         try {
-            const result = await this.queryBus.execute(
-                new FindNodesByCriteriaQuery({
-                    isDisabled: false,
-                }),
-            );
+            const result = await this.queryBus.execute(new GetEnabledNodesQuery());
 
             if (!result.isOk) {
-                return;
+                throw new Error('Failed to load enabled nodes for startAllNodes');
             }
 
             const forceRestart = job.data.force;
@@ -80,6 +76,7 @@ export class StartAllNodesQueueProcessor extends WorkerHost {
             }
         } catch (error) {
             this.logger.error(`Error handling "${NODES_JOB_NAMES.START_ALL_NODES}" job: ${error}`);
+            throw error;
         }
     }
 }

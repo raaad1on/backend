@@ -32,6 +32,7 @@ import { NODES_JOB_NAMES } from '../constants';
     },
     {
         concurrency: 5,
+        lockDuration: 180_000,
     },
 )
 export class StartAllNodesByProfileQueueProcessor extends WorkerHost {
@@ -67,6 +68,8 @@ export class StartAllNodesByProfileQueueProcessor extends WorkerHost {
         await this.nodesQueuesService.queues.startNode.pause();
         await this.nodesQueuesService.queues.startAllNodes.pause();
 
+        let nodes: NodesEntity[] = [];
+
         try {
             const findNodesByCriteriaResult = await this.queryBus.execute(
                 new FindNodesByCriteriaQuery({
@@ -76,21 +79,15 @@ export class StartAllNodesByProfileQueueProcessor extends WorkerHost {
             );
 
             if (!findNodesByCriteriaResult.isOk) {
-                return;
+                throw new Error(`Failed to load nodes for profile ${payload.profileUuid}`);
             }
 
-            const { response: nodes } = findNodesByCriteriaResult;
+            nodes = findNodesByCriteriaResult.response;
 
             const activeInboundsOnNodes = new Map<string, ConfigProfileInboundEntity>();
             const activeNodeTags = new Map<string, string[]>();
 
             for (const node of nodes) {
-                await this.rawCacheService.delMany([
-                    CACHE_KEYS.NODE_SYSTEM_STATS(node.uuid),
-                    CACHE_KEYS.NODE_USERS_ONLINE(node.uuid),
-                    CACHE_KEYS.NODE_XRAY_UPTIME(node.uuid),
-                ]);
-
                 if (node.activeInbounds.length === 0) {
                     this.logger.warn(
                         `No active inbounds found for node ${node.uuid} with profile ${payload.profileUuid}, disabling and clearing profile from node...`,
@@ -142,6 +139,7 @@ export class StartAllNodesByProfileQueueProcessor extends WorkerHost {
             }
 
             if (activeInboundsOnNodes.size === 0) {
+                await this.releaseConnectingNodes(nodes);
                 return;
             }
 
@@ -149,6 +147,7 @@ export class StartAllNodesByProfileQueueProcessor extends WorkerHost {
 
             if (!pluginsResult.isOk) {
                 this.logger.error(`Failed to get all plugins: ${pluginsResult.message}`);
+                await this.releaseConnectingNodes(nodes);
                 return;
             }
 
@@ -164,6 +163,7 @@ export class StartAllNodesByProfileQueueProcessor extends WorkerHost {
 
             if (!integrationsResult.isOk) {
                 this.logger.error(`Failed to resolve integrations: ${integrationsResult.message}`);
+                await this.releaseConnectingNodes(nodes);
                 return;
             }
 
@@ -259,6 +259,15 @@ export class StartAllNodesByProfileQueueProcessor extends WorkerHost {
 
                         if (!nodePlugin) {
                             this.logger.error(`Node plugin not found: ${node.activePluginUuid}`);
+                            await this.commandBus.execute(
+                                new UpdateNodeCommand({
+                                    uuid: node.uuid,
+                                    isConnecting: false,
+                                    isConnected: false,
+                                    lastStatusMessage: `Node plugin not found: ${node.activePluginUuid}`,
+                                    lastStatusChange: new Date(),
+                                }),
+                            );
                             return;
                         }
 
@@ -351,6 +360,14 @@ export class StartAllNodesByProfileQueueProcessor extends WorkerHost {
                     case true:
                         const nodeResponse = startXrayResponse.response;
 
+                        const versions =
+                            nodeResponse.nodeInformation.version && nodeResponse.version
+                                ? {
+                                      xray: nodeResponse.version,
+                                      node: nodeResponse.nodeInformation.version,
+                                  }
+                                : null;
+
                         await this.rawCacheService.setMany([
                             {
                                 key: CACHE_KEYS.NODE_SYSTEM_STATS(node.uuid),
@@ -363,13 +380,7 @@ export class StartAllNodesByProfileQueueProcessor extends WorkerHost {
                             },
                             {
                                 key: CACHE_KEYS.NODE_VERSIONS(node.uuid),
-                                value:
-                                    nodeResponse.nodeInformation.version && nodeResponse.version
-                                        ? {
-                                              xray: nodeResponse.version,
-                                              node: nodeResponse.nodeInformation.version,
-                                          }
-                                        : null,
+                                value: versions,
                             },
                         ]);
 
@@ -396,9 +407,32 @@ export class StartAllNodesByProfileQueueProcessor extends WorkerHost {
             this.logger.error(
                 `Error handling "${NODES_JOB_NAMES.START_ALL_BY_PROFILE}" job: ${error}`,
             );
+            await this.releaseConnectingNodes(nodes);
+            throw error;
         } finally {
             await this.nodesQueuesService.queues.startNode.resume();
             await this.nodesQueuesService.queues.startAllNodes.resume();
+        }
+    }
+
+    private async releaseConnectingNodes(nodes: NodesEntity[]) {
+        for (const node of nodes) {
+            try {
+                const updateNodeResult = await this.commandBus.execute(
+                    new UpdateNodeCommand({
+                        uuid: node.uuid,
+                        isConnecting: false,
+                    }),
+                );
+
+                if (!updateNodeResult.isOk) {
+                    this.logger.error(`Failed to release connecting flag for node ${node.uuid}`);
+                }
+            } catch (error) {
+                this.logger.error(
+                    `Failed to release connecting flag for node ${node.uuid}: ${error}`,
+                );
+            }
         }
     }
 

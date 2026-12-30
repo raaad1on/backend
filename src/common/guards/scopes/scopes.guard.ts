@@ -55,6 +55,14 @@ export class ScopesGuard implements CanActivate {
             return true;
         }
 
+        if (
+            resource === 'nodes' &&
+            details.SCOPE === 'snapshot' &&
+            scopes.includes(buildEndpointScope(resource, 'list'))
+        ) {
+            return true;
+        }
+
         return false;
     }
 }

@@ -161,6 +161,16 @@ export class NodesRepository implements ICrud<NodesEntity> {
         return nodesList.map((value) => new NodesEntity(value));
     }
 
+    public async findAllNodesWithoutRelations(): Promise<NodesEntity[]> {
+        const nodesList = await this.prisma.tx.nodes.findMany({
+            orderBy: {
+                viewPosition: 'asc',
+            },
+        });
+
+        return nodesList.map((value) => new NodesEntity(value));
+    }
+
     public async incrementUsedTraffic(nodeUuid: string, bytes: bigint): Promise<void> {
         await this.prisma.tx.nodes.update({
             where: { uuid: nodeUuid },
@@ -406,7 +416,9 @@ export class NodesRepository implements ICrud<NodesEntity> {
         const result = await this.qb.kysely
             .updateTable('nodes')
             .set({
-                integrationUuids: sql<string[]>`array_remove(${sql.ref('nodes.integration_uuids')}, ${getKyselyUuid(integrationUuid)})`,
+                integrationUuids: sql<
+                    string[]
+                >`array_remove(${sql.ref('nodes.integration_uuids')}, ${getKyselyUuid(integrationUuid)})`,
             })
             .where(
                 sql<boolean>`${sql.ref('nodes.integration_uuids')} @> ARRAY[${getKyselyUuid(integrationUuid)}]`,

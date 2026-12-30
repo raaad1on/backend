@@ -4,7 +4,7 @@ import { Query } from '@nestjs/cqrs';
 
 import { TResult } from '@common/types';
 
-import { NodesEntity } from '@modules/nodes';
+import { NodesEntity } from '../../entities/nodes.entity';
 
 export class FindNodesByCriteriaQuery extends Query<TResult<NodesEntity[]>> {
     constructor(public readonly where: Prisma.NodesWhereInput) {

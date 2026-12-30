@@ -9,11 +9,27 @@ import { GetEnabledNodesQuery } from '@modules/nodes/queries/get-enabled-nodes';
 @Injectable()
 export class BullWorkersBootstrap implements OnApplicationBootstrap {
     private readonly logger = new Logger(BullWorkersBootstrap.name);
+    private readonly ready: Promise<void>;
+    private resolveReady: () => void = () => undefined;
+    private rejectReady: (error: unknown) => void = () => undefined;
 
     constructor(
         private readonly bullRegistrar: BullRegistrar,
         private readonly queryBus: QueryBus,
-    ) {}
+    ) {
+        this.ready = new Promise<void>((resolve, reject) => {
+            this.resolveReady = resolve;
+            this.rejectReady = reject;
+        });
+
+        if (!useQueueProcessor()) {
+            this.resolveReady();
+        }
+    }
+
+    public whenReady(): Promise<void> {
+        return this.ready;
+    }
 
     onApplicationBootstrap(): void {
         if (!useQueueProcessor()) {
@@ -28,23 +44,29 @@ export class BullWorkersBootstrap implements OnApplicationBootstrap {
     }
 
     private async registerWhenQueriesReady(): Promise<void> {
-        const deadline = Date.now() + 15_000;
+        try {
+            const deadline = Date.now() + 15_000;
 
-        while (Date.now() < deadline) {
-            try {
-                await this.queryBus.execute(new GetEnabledNodesQuery());
-                break;
-            } catch (error) {
-                const message = error instanceof Error ? error.message : String(error);
-                if (!message.includes('No handler found')) {
+            while (Date.now() < deadline) {
+                try {
+                    await this.queryBus.execute(new GetEnabledNodesQuery());
                     break;
+                } catch (error) {
+                    const message = error instanceof Error ? error.message : String(error);
+                    if (!message.includes('No handler found')) {
+                        break;
+                    }
+
+                    await new Promise((resolve) => setTimeout(resolve, 50));
                 }
-
-                await new Promise((resolve) => setTimeout(resolve, 50));
             }
-        }
 
-        this.bullRegistrar.register();
-        this.logger.log('Bull workers started after application bootstrap.');
+            this.bullRegistrar.register();
+            this.logger.log('Bull workers started after application bootstrap.');
+            this.resolveReady();
+        } catch (error) {
+            this.rejectReady(error);
+            throw error;
+        }
     }
 }

@@ -104,6 +104,6 @@ const bullBoard = [
         ...queueModules,
     ],
     providers: [BullWorkersBootstrap],
-    exports: [...queueModules],
+    exports: [BullWorkersBootstrap, ...queueModules],
 })
 export class QueueModule {}

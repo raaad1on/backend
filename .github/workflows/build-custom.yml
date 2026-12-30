@@ -12,8 +12,8 @@ permissions:
 
 env:
   GHCR_IMAGE: ghcr.io/raaad1on/backend
-  IMAGE_TAG: 3.4.11-custom-5
-  FRONTEND_URL: https://github.com/raaad1on/frontend/releases/download/3.4.11-custom-5/remnawave-frontend.zip
+  IMAGE_TAG: 3.4.11-custom-6
+  FRONTEND_URL: https://github.com/raaad1on/frontend/releases/download/3.4.11-custom-6/remnawave-frontend.zip
 
 jobs:
   build:
